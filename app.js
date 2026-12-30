@@ -60,38 +60,113 @@ function parseAdded(v){
   if(n>1e9) return n<1e12?n*1000:n;
   const d=Date.parse(v); return isNaN(d)?0:d;
 }
+function sortId(i){return +(i.stream_id||i.series_id||0)||numId(i.url||"",i.name)}
 function latest(list,type,limit=30){
   let arr=list.filter(i=>i.type===type);
   if(type==="series"){
     const g=new Map();
-    for(const i of arr){const k=i.series.toLowerCase();const e=g.get(k);
-      if(!e) g.set(k,{...i,name:i.series,episodes:1});
-      else{e.episodes++; if(i.added>e.added||numId(i.url,i.name)>numId(e.url,e.name)){e.added=Math.max(e.added,i.added);e.logo=e.logo||i.logo;e.url=i.url;e.id=i.id;}}}
+    for(const i of arr){const k=i.series_id?("id:"+i.id):(i.series||i.name).toLowerCase();const e=g.get(k);
+      if(!e) g.set(k,{...i,name:i.series||i.name,episodes:i.series_id?0:1});
+      else{e.episodes++; if(i.added>e.added||sortId(i)>sortId(e)){e.added=Math.max(e.added,i.added);e.logo=e.logo||i.logo;e.url=i.url;e.id=i.id;}}}
     arr=[...g.values()];
   }
-  return arr.sort((a,b)=>(b.added-a.added)||(numId(b.url,b.name)-numId(a.url,a.name))).slice(0,limit);
+  return arr.sort((a,b)=>(b.added-a.added)||(sortId(b)-sortId(a))).slice(0,limit);
 }
 
 /* ---------- Xtream / M3U fetch ---------- */
 function xtreamBase(server){return server.replace(/\/+$/,"")}
-function playlistUrl(c){
-  if(c.mode==="m3u") return c.m3u;
-  return xtreamBase(c.server)+"/get.php?username="+encodeURIComponent(c.username)+
-    "&password="+encodeURIComponent(c.password)+"&type=m3u_plus&output=m3u8";
-}
-function apiUrl(c,action){
+function playlistUrl(c){return c.m3u} // solo mode M3U: Xtream usa player_api.php
+function apiUrl(c,action,extra){
   return xtreamBase(c.server)+"/player_api.php?username="+encodeURIComponent(c.username)+
-    "&password="+encodeURIComponent(c.password)+(action?"&action="+action:"");
+    "&password="+encodeURIComponent(c.password)+(action?"&action="+action:"")+(extra||"");
+}
+async function fetchJson(url){
+  for(let att=0;;att++){
+    const r=await fetch(proxied(url));
+    if(r.ok){
+      const j=await r.json().catch(()=>null);
+      if(j&&j.user_info&&+j.user_info.auth===0) throw new Error("Accesso rifiutato. Controlla server, username e password.");
+      return j;
+    }
+    if((r.status===502||r.status===503)&&att<1){await new Promise(s=>setTimeout(s,900));continue}
+    throw new Error("Server ha risposto "+r.status);
+  }
+}
+function asArray(j){
+  if(Array.isArray(j)) return j;
+  if(j&&typeof j==="object") return Object.values(j).filter(v=>v&&typeof v==="object");
+  return [];
+}
+function catMap(arr){const m=new Map();for(const c of asArray(arr))m.set(String(c.category_id),c.category_name||"Altro");return m}
+function buildXtreamItems(c,data){
+  const base=xtreamBase(c.server),u=encodeURIComponent(c.username),pw=encodeURIComponent(c.password);
+  const out=[];
+  const liveCats=catMap(data.liveCats),vodCats=catMap(data.vodCats),seriesCats=catMap(data.seriesCats);
+  for(const s of asArray(data.live)){
+    const group=liveCats.get(String(s.category_id))||"Live";
+    const url=`${base}/live/${u}/${pw}/${s.stream_id}.m3u8`;
+    out.push({id:"live-"+s.stream_id,stream_id:+s.stream_id||0,name:s.name||"Canale",group,
+      logo:s.stream_icon||"",added:parseAdded(s.added),url,type:"live",series:null});
+  }
+  for(const s of asArray(data.vod)){
+    const group=vodCats.get(String(s.category_id))||"Film";
+    const ext=(s.container_extension||"mp4").replace(/[^a-z0-9]/gi,"")||"mp4";
+    const url=`${base}/movie/${u}/${pw}/${s.stream_id}.${ext}`;
+    out.push({id:"movie-"+s.stream_id,stream_id:+s.stream_id||0,name:s.name||"Film",group,
+      logo:s.stream_icon||s.cover||"",added:parseAdded(s.added||s.last_modified),url,
+      type:classify(s.name||"",group,url),series:null});
+  }
+  for(const s of asArray(data.series)){
+    const group=seriesCats.get(String(s.category_id))||"Serie TV";
+    // Niente URL/episodi ora: si caricano on-demand con get_series_info.
+    out.push({id:"series-"+s.series_id,series_id:s.series_id,name:s.name||"Serie TV",group,
+      logo:s.cover||s.stream_icon||"",added:parseAdded(s.last_modified||s.added),url:"",
+      type:classify(s.name||"",group,base+"/series/"),series:s.name||"Serie TV"});
+  }
+  return out;
+}
+function parseEpisodes(c,seriesItem,j){
+  const base=xtreamBase(c.server),u=encodeURIComponent(c.username),pw=encodeURIComponent(c.password);
+  const eps=[];
+  const push=(season,e)=>{
+    const ext=(e.container_extension||"mp4").replace(/[^a-z0-9]/gi,"")||"mp4";
+    const sn=String(season).padStart(2,"0"),en=String(e.episode_num||eps.length+1).padStart(2,"0");
+    eps.push({id:"ep-"+e.id,name:`${seriesItem.name} S${sn} E${en}${e.title?" - "+e.title:""}`,
+      group:seriesItem.group,logo:seriesItem.logo,added:parseAdded(e.added),type:"series",series:seriesItem.name,
+      url:`${base}/series/${u}/${pw}/${e.id}.${ext}`});
+  };
+  const src=j&&j.episodes;
+  if(Array.isArray(src)) src.forEach(e=>push(e.season||1,e));
+  else if(src&&typeof src==="object")
+    for(const season of Object.keys(src).sort((x,y)=>x-y))
+      for(const e of asArray(src[season])) push(season,e);
+  return eps;
 }
 async function fetchText(url){
   const r=await fetch(proxied(url),{headers:{}});
   if(!r.ok) throw new Error("Server ha risposto "+r.status);
   return r.text();
 }
+function loadingStep(t){const m=$("#main");if(m)m.innerHTML='<p class="muted">'+esc(t)+'</p>'}
 async function loadCatalog(c){
-  const text=await fetchText(playlistUrl(c));
-  if(!text.includes("#EXTINF")) throw new Error("Playlist non valida o accesso rifiutato. Controlla i dati.");
-  items=parseM3U(text);
+  if(c.mode==="m3u"){
+    const text=await fetchText(playlistUrl(c));
+    if(!text.includes("#EXTINF")) throw new Error("Playlist non valida o accesso rifiutato. Controlla i dati.");
+    items=parseM3U(text);
+  }else{
+    // Caricamento leggero a blocchi via API: niente get.php enorme.
+    // Sequenziale per non saturare server/proxy su Safari iPhone.
+    const data={};
+    const steps=[["liveCats","get_live_categories","Caricamento categorie Live…"],
+      ["live","get_live_streams","Caricamento canali Live…"],
+      ["vodCats","get_vod_categories","Caricamento categorie Film…"],
+      ["vod","get_vod_streams","Caricamento Film…"],
+      ["seriesCats","get_series_categories","Caricamento categorie Serie TV…"],
+      ["series","get_series","Caricamento Serie TV…"]];
+    for(const [key,action,label] of steps){loadingStep(label);data[key]=await fetchJson(apiUrl(c,action));}
+    items=buildXtreamItems(c,data);
+    if(!items.length) throw new Error("Nessun contenuto trovato per questo account. Controlla i dati o riprova tra poco.");
+  }
   if(!items.length) throw new Error("Playlist vuota: nessun contenuto trovato.");
   byId=new Map(items.map(i=>[i.id,i]));
 }
@@ -128,7 +203,7 @@ function render(){
   const m=$("#main");
   if(view==="home"){
     m.innerHTML=row("Ultimi film aggiunti",latest(items,"movie"))+
-      row("Ultime serie TV aggiunte",latest(items,"series"),i=>i.episodes+" episodi");
+      row("Ultime serie TV aggiunte",latest(items,"series"),i=>i.episodes?i.episodes+" episodi":i.group);
   }else if(view==="live"){
     const live=items.filter(i=>i.type==="live");
     const cats=["Tutti",...new Set(live.map(i=>i.group))].slice(0,60);
@@ -174,7 +249,24 @@ function renderExpiry(){
 }
 
 /* ---------- Player ---------- */
-let hls=null;
+let hls=null,currentEpisodes=[];
+async function openItem(item){
+  if(item.series_id&&!item.url) return openSeries(item);
+  play(item);
+}
+async function openSeries(item){
+  const box=$("#player");const v=$("#video");if(v){v.pause();v.removeAttribute("src");v.load()} if(hls){hls.destroy();hls=null} $("#playerTitle").textContent=item.name;
+  $("#playerMsg").textContent="Caricamento episodi…";box.classList.add("open");
+  const list=$("#episodes");if(list)list.innerHTML="";
+  try{
+    const j=await fetchJson(apiUrl(cred,"get_series_info","&series_id="+encodeURIComponent(item.series_id)));
+    currentEpisodes=parseEpisodes(cred,item,j);
+    if(!currentEpisodes.length){$("#playerMsg").textContent="Nessun episodio disponibile per questa serie.";return}
+    $("#playerMsg").textContent="Scegli un episodio:";
+    if(list)list.innerHTML=currentEpisodes.map((e,n)=>
+      `<button class="epbtn" data-ep="${n}">${esc(e.name)}</button>`).join("");
+  }catch(e){$("#playerMsg").textContent="Episodi non caricati: "+e.message+". Riprova tra poco."}
+}
 function play(item){
   const v=$("#video"), box=$("#player");
   $("#playerTitle").textContent=item.name;
@@ -198,6 +290,7 @@ function play(item){
   v.onerror=fail;
 }
 function closePlayer(){if(hls){hls.destroy();hls=null;} const v=$("#video");v.pause();v.removeAttribute("src");v.load();
+  currentEpisodes=[];const list=$("#episodes");if(list)list.innerHTML="";
   $("#player").classList.remove("open");$("#playerMsg").textContent="";}
 
 /* ---------- Rinnovo Telegram (mai password) ---------- */
@@ -238,8 +331,10 @@ document.addEventListener("DOMContentLoaded",()=>{
     if(fav){e.stopPropagation();toggleFav(fav.dataset.fav);return}
     const cat=e.target.closest("[data-cat]");
     if(cat){liveCat=cat.dataset.cat;render();return}
+    const ep=e.target.closest("[data-ep]");
+    if(ep&&currentEpisodes[+ep.dataset.ep]){play(currentEpisodes[+ep.dataset.ep]);return}
     const open=e.target.closest("[data-open]");
-    if(open&&byId.has(open.dataset.open)) play(byId.get(open.dataset.open));
+    if(open&&byId.has(open.dataset.open)) openItem(byId.get(open.dataset.open));
   });
   $("#closePlayer").onclick=closePlayer;
   $("#telegramBtn").onclick=openRenew;
@@ -260,4 +355,4 @@ document.addEventListener("DOMContentLoaded",()=>{
   try{const saved=JSON.parse(localStorage.getItem(LS.cred)||"null");
     if(saved) start(saved);}catch(e){}
 });
-if(typeof module!=="undefined") module.exports={parseM3U,classify,latest,seriesTitle,renewalMessage,proxied};
+if(typeof module!=="undefined") module.exports={parseM3U,classify,latest,seriesTitle,renewalMessage,proxied,buildXtreamItems,parseEpisodes,apiUrl};
