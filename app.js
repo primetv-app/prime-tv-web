@@ -2,15 +2,58 @@
 /* PRIME TV Web - configurazione */
 const PROXY_BASE = "https://primetv-app.netlify.app/api/proxy?url="; // Cloudflare: "https://prime-tv-proxy.TUOACCOUNT.workers.dev" - Vercel: "https://TUO-PROGETTO.vercel.app/api/proxy?url=" - Vuoto = diretto (Safari blocca HTTP/CORS).
 const TELEGRAM_USER = "Gngeo00";
-const LS = { cred:"primetv.cred", fav:"primetv.fav", save:"primetv.save" };
+const LS = { cred:"primetv.cred", fav:"primetv.fav", save:"primetv.save", proxy:"primetv.proxy" };
+/* Ponti di riserva per API/catalogo: se il server rifiuta un ponte
+   (403/502/512) o la fetch fallisce, si passa al successivo.
+   Il ponte che funziona viene ricordato e usato anche per gli stream. */
+const PROXY_FALLBACKS = [PROXY_BASE,
+  "https://api.codetabs.com/v1/proxy?quest=",
+  "https://corsproxy.io/?url="].filter(Boolean);
+const PROXY_FALLBACK_STATUS = new Set([403,502,512]);
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 let items=[], byId=new Map(), cred=null, expiry=null, view="home", liveCat="Tutti";
 
-function proxied(url){
-  if(!PROXY_BASE) return url;
-  if(PROXY_BASE.endsWith("=")) return PROXY_BASE+encodeURIComponent(url); // Vercel: .../api/proxy?url=
-  return PROXY_BASE.replace(/\/$/,"")+"/?url="+encodeURIComponent(url); // Cloudflare Worker
+function storedProxy(){
+  try{const p=localStorage.getItem(LS.proxy);return PROXY_FALLBACKS.includes(p)?p:null}catch(e){return null}
+}
+let activeProxy = storedProxy() || PROXY_FALLBACKS[0] || "";
+function getActiveProxy(){return activeProxy}
+function setActiveProxy(base){
+  if(!PROXY_FALLBACKS.includes(base)) return activeProxy;
+  activeProxy=base;
+  try{localStorage.setItem(LS.proxy,base)}catch(e){}
+  return activeProxy;
+}
+function proxied(url,base){
+  const b=base===undefined?activeProxy:base;
+  if(!b) return url;
+  if(b.endsWith("=")) return b+encodeURIComponent(url); // .../api/proxy?url=, ?quest=, ?url=
+  return b.replace(/\/$/,"")+"/?url="+encodeURIComponent(url); // Cloudflare Worker
+}
+function proxyUrl(url){return proxied(url)} // URL stream/logo: ponte attivo ricordato
+/* Ordine di prova: ponte ricordato per primo, poi gli altri nell'ordine dato. */
+function proxyOrder(){
+  return [activeProxy,...PROXY_FALLBACKS.filter(p=>p!==activeProxy)].filter(Boolean);
+}
+async function fetchWithFallback(url,options){
+  const order=proxyOrder();
+  if(!order.length) return fetch(url,options);
+  let lastError=null,lastResponse=null;
+  for(const base of order){
+    let r;
+    try{r=await fetch(proxied(url,base),options)}
+    catch(e){lastError=e;continue} // rete giu'/bloccata: prossimo ponte
+    if(PROXY_FALLBACK_STATUS.has(r.status)){
+      lastResponse=r;
+      try{if(r.body&&r.body.cancel)await r.body.cancel()}catch(e){}
+      continue; // server rifiuta questo ponte: prossimo
+    }
+    setActiveProxy(base); // ponte funzionante: ricordalo (solo il ponte, mai credenziali)
+    return r;
+  }
+  if(lastResponse) return lastResponse; // tutti rifiutati: errore dell'ultimo
+  throw lastError||new Error("Connessione non riuscita");
 }
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 
@@ -82,13 +125,13 @@ function apiUrl(c,action,extra){
 }
 async function fetchJson(url){
   for(let att=0;;att++){
-    const r=await fetch(proxied(url));
+    const r=await fetchWithFallback(url);
     if(r.ok){
       const j=await r.json().catch(()=>null);
       if(j&&j.user_info&&+j.user_info.auth===0) throw new Error("Accesso rifiutato. Controlla server, username e password.");
       return j;
     }
-    if((r.status===502||r.status===503)&&att<1){await new Promise(s=>setTimeout(s,900));continue}
+    if(r.status===503&&att<1){await new Promise(s=>setTimeout(s,900));continue} // 502: gia' provati tutti i ponti
     throw new Error("Server ha risposto "+r.status);
   }
 }
@@ -143,7 +186,7 @@ function parseEpisodes(c,seriesItem,j){
   return eps;
 }
 async function fetchText(url){
-  const r=await fetch(proxied(url),{headers:{}});
+  const r=await fetchWithFallback(url,{headers:{}});
   if(!r.ok) throw new Error("Server ha risposto "+r.status);
   return r.text();
 }
@@ -174,7 +217,7 @@ async function loadExpiry(c){
   expiry=null;
   if(c.mode!=="xtream"){renderExpiry();return}
   try{
-    const r=await fetch(proxied(apiUrl(c))); if(!r.ok) throw 0;
+    const r=await fetchWithFallback(apiUrl(c)); if(!r.ok) throw 0;
     const j=await r.json(); const exp=j?.user_info?.exp_date;
     expiry=exp?new Date(+exp*1000):null;
   }catch(e){expiry=null}
@@ -274,7 +317,7 @@ function play(item){
   box.classList.add("open");
   let url=item.url;
   if(item.type==="live") url=url.replace(/\.ts(\?|$)/i,".m3u8$1");
-  const src=proxied(url);
+  const src=proxyUrl(url);
   if(hls){hls.destroy();hls=null;}
   const fail=()=>{ $("#playerMsg").textContent=/\.mkv/i.test(item.url)
       ?"Formato MKV non supportato dal browser. Usa l'app PRIME TV o VLC."
@@ -355,4 +398,4 @@ document.addEventListener("DOMContentLoaded",()=>{
   try{const saved=JSON.parse(localStorage.getItem(LS.cred)||"null");
     if(saved) start(saved);}catch(e){}
 });
-if(typeof module!=="undefined") module.exports={parseM3U,classify,latest,seriesTitle,renewalMessage,proxied,buildXtreamItems,parseEpisodes,apiUrl};
+if(typeof module!=="undefined") module.exports={parseM3U,classify,latest,seriesTitle,renewalMessage,proxied,proxyUrl,PROXY_FALLBACKS,fetchWithFallback,fetchJson,fetchText,getActiveProxy,setActiveProxy,buildXtreamItems,parseEpisodes,apiUrl};
