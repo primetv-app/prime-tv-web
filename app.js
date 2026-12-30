@@ -1,6 +1,6 @@
 "use strict";
 /* PRIME TV Web - configurazione */
-const PROXY_BASE = "https://prime-tv-proxy.angelogrumiro31.workers.dev"; // Cloudflare: "https://prime-tv-proxy.TUOACCOUNT.workers.dev" - Vercel: "https://TUO-PROGETTO.vercel.app/api/proxy?url=" - Vuoto = diretto (Safari blocca HTTP/CORS).
+const PROXY_BASE = "https://prime-tv-web.vercel.app/api/proxy?url="; // Cloudflare: "https://prime-tv-proxy.TUOACCOUNT.workers.dev" - Vercel: "https://TUO-PROGETTO.vercel.app/api/proxy?url=" - Vuoto = diretto (Safari blocca HTTP/CORS).
 const TELEGRAM_USER = "Gngeo00";
 const LS = { cred:"primetv.cred", fav:"primetv.fav", save:"primetv.save" };
 
