@@ -1,1 +1,10 @@
-{"functions":{"api/proxy.js":{"maxDuration":60}}}
+{
+  "functions": {
+    "api/proxy.js": {
+      "maxDuration": 60
+    }
+  },
+  "regions": [
+    "fra1"
+  ]
+}
