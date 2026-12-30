@@ -1,6 +1,6 @@
 "use strict";
 /* PRIME TV Web - configurazione */
-const PROXY_BASE = ""; // es. "https://prime-tv-proxy.TUOACCOUNT.workers.dev" (senza / finale). Vuoto = diretto (Safari blocca HTTP/CORS).
+const PROXY_BASE = "https://prime-tv-proxy.angelogrumiro31.workers.dev"; // Cloudflare: "https://prime-tv-proxy.TUOACCOUNT.workers.dev" - Vercel: "https://TUO-PROGETTO.vercel.app/api/proxy?url=" - Vuoto = diretto (Safari blocca HTTP/CORS).
 const TELEGRAM_USER = "Gngeo00";
 const LS = { cred:"primetv.cred", fav:"primetv.fav", save:"primetv.save" };
 
@@ -9,7 +9,8 @@ let items=[], byId=new Map(), cred=null, expiry=null, view="home", liveCat="Tutt
 
 function proxied(url){
   if(!PROXY_BASE) return url;
-  return PROXY_BASE.replace(/\/$/,"")+"/?url="+encodeURIComponent(url);
+  if(PROXY_BASE.endsWith("=")) return PROXY_BASE+encodeURIComponent(url); // Vercel: .../api/proxy?url=
+  return PROXY_BASE.replace(/\/$/,"")+"/?url="+encodeURIComponent(url); // Cloudflare Worker
 }
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 
