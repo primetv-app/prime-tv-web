@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1d3325">
+<title>PRIME TV</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section id="login">
+  <img class="logo" src="logo.png" alt="PRIME TV" onerror="this.style.display='none'">
+  <h1>PRIME TV</h1>
+  <p class="muted">Accedi con i tuoi dati. Restano solo su questo iPhone.</p>
+  <form id="loginForm">
+    <label>Tipo di accesso
+      <select id="mode">
+        <option value="xtream">Server, username e password</option>
+        <option value="m3u">URL playlist M3U</option>
+      </select>
+    </label>
+    <div id="xtreamFields">
+      <label>Server<input id="server" type="url" placeholder="http://server:porta" autocomplete="url"></label>
+      <label>Username<input id="username" autocomplete="username"></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password"></label>
+    </div>
+    <div id="m3uFields" style="display:none">
+      <label>URL M3U<input id="m3u" type="url" placeholder="http://…/get.php?…"></label>
+    </div>
+    <label class="check"><input id="save" type="checkbox" checked> Salva accesso su questo iPhone</label>
+    <button class="btn big" type="submit">Accedi</button>
+  </form>
+</section>
+
+<div id="app" style="display:none">
+  <header>
+    <div class="brand"><img src="icon.png" alt="" onerror="this.remove()"><span>PRIME TV</span></div>
+    <div class="topbar"><span id="expiry" class="exp">Scadenza: …</span>
+      <button id="telegramBtn" class="tg">Telegram @Gngeo00</button></div>
+  </header>
+  <main id="main"></main>
+  <nav id="tabs">
+    <button class="tab on" data-view="home">⌂<span>Home</span></button>
+    <button class="tab" data-view="live">▣<span>Live</span></button>
+    <button class="tab" data-view="search">⌕<span>Cerca</span></button>
+    <button class="tab" data-view="fav">♥<span>Preferiti</span></button>
+    <button class="tab" data-view="profile">●<span>Profilo</span></button>
+  </nav>
+</div>
+
+<div id="player">
+  <div class="player-head"><b id="playerTitle"></b><button id="closePlayer">✕</button></div>
+  <video id="video" controls playsinline webkit-playsinline></video>
+  <p id="playerMsg" class="muted"></p>
+</div>
+
+<div id="renew">
+  <div class="sheet">
+    <h3>Rinnovo abbonamento</h3>
+    <p class="muted">Scegli la durata: si apre Telegram con il messaggio gia scritto. Devi solo premere Invia.</p>
+    <div class="months">
+      <button data-months="1">1 mese</button><button data-months="3">3 mesi</button>
+      <button data-months="6">6 mesi</button><button data-months="12">12 mesi</button>
+    </div>
+    <button id="renewClose" class="btn ghost">Annulla</button>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
