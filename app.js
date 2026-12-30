@@ -174,21 +174,30 @@ function renderExpiry(){
 }
 
 /* ---------- Player ---------- */
+let hls=null;
 function play(item){
   const v=$("#video"), box=$("#player");
   $("#playerTitle").textContent=item.name;
+  $("#playerMsg").textContent="";
   box.classList.add("open");
   let url=item.url;
   if(item.type==="live") url=url.replace(/\.ts(\?|$)/i,".m3u8$1");
-  v.src=proxied(url);
-  v.play().catch(()=>{});
-  v.onerror=()=>{
-    $("#playerMsg").textContent=/\.mkv/i.test(item.url)
-      ?"Formato MKV non supportato da Safari su iPhone. Usa l'app PRIME TV o VLC."
-      :"Riproduzione non riuscita. Il canale potrebbe essere offline o in formato non supportato da Safari (TS/MKV).";
-  };
+  const src=proxied(url);
+  if(hls){hls.destroy();hls=null;}
+  const fail=()=>{ $("#playerMsg").textContent=/\.mkv/i.test(item.url)
+      ?"Formato MKV non supportato dal browser. Usa l'app PRIME TV o VLC."
+      :"Riproduzione non riuscita. Il contenuto potrebbe essere offline o in formato non supportato dal browser."; };
+  if(/\.m3u8(\?|$)/i.test(url) && !v.canPlayType("application/vnd.apple.mpegurl") && window.Hls && Hls.isSupported()){
+    hls=new Hls({enableWorker:true});
+    hls.loadSource(src); hls.attachMedia(v);
+    hls.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>{}));
+    hls.on(Hls.Events.ERROR,(e,d)=>{ if(d.fatal) fail(); });
+  }else{
+    v.src=src; v.play().catch(()=>{});
+  }
+  v.onerror=fail;
 }
-function closePlayer(){const v=$("#video");v.pause();v.removeAttribute("src");v.load();
+function closePlayer(){if(hls){hls.destroy();hls=null;} const v=$("#video");v.pause();v.removeAttribute("src");v.load();
   $("#player").classList.remove("open");$("#playerMsg").textContent="";}
 
 /* ---------- Rinnovo Telegram (mai password) ---------- */
