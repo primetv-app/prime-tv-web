@@ -1,0 +1,12 @@
+# PRIME TV Web su Netlify: sito statico in root + proxy in netlify/functions.
+[build]
+  publish = "."
+  functions = "netlify/functions"
+
+# Stesso percorso usato dal client (PROXY_BASE .../api/proxy?url=):
+# riscrittura interna 200 verso la function, query string preservata.
+[[redirects]]
+  from = "/api/proxy"
+  to = "/.netlify/functions/proxy"
+  status = 200
+  force = true
