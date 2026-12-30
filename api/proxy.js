@@ -67,7 +67,7 @@ async function handler(req, res) {
   let target = validTarget(reqUrl.searchParams.get("url") || "");
   if (!target) { res.statusCode = 400; return res.end("URL non valido o non consentito"); }
 
-  const headers = { "User-Agent": "PRIME-TV-Web/1.0 (iPhone; Safari)" };
+  const headers = { "User-Agent": "okhttp/4.9.0", "Accept": "*/*" };
   if (req.headers.range) headers.Range = req.headers.range;
 
   let resp = null;
