@@ -73,7 +73,12 @@ async function handler(req, res) {
   let resp = null;
   try {
     for (let hop = 0; hop <= 5; hop++) {
-      resp = await fetch(target.href, { method: req.method, headers, redirect: "manual" });
+      let lastErr=null;
+      for(let att=0;att<3;att++){
+        try{ resp = await fetch(target.href, { method: req.method, headers, redirect: "manual" }); lastErr=null; break; }
+        catch(e){ lastErr=e; await new Promise(r=>setTimeout(r,600*(att+1))); }
+      }
+      if(lastErr) throw lastErr;
       if (![301, 302, 303, 307, 308].includes(resp.status)) break;
       const loc = resp.headers.get("location");
       if (!loc || hop === 5) break;
