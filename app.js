@@ -4,12 +4,13 @@ const PROXY_BASE = "https://primetv-app.netlify.app/api/proxy?url="; // Cloudfla
 const TELEGRAM_USER = "Gngeo00";
 const LS = { cred:"primetv.cred", fav:"primetv.fav", save:"primetv.save", proxy:"primetv.proxy" };
 /* Ponti di riserva per API/catalogo: se il server rifiuta un ponte
-   (403/502/512) o la fetch fallisce, si passa al successivo.
+   (401/403/502/512) o la fetch fallisce, si passa al successivo.
    Il ponte che funziona viene ricordato e usato anche per gli stream. */
 const PROXY_FALLBACKS = [PROXY_BASE,
+  "https://corsproxy.io/?url=",
   "https://api.codetabs.com/v1/proxy?quest=",
-  "https://corsproxy.io/?url="].filter(Boolean);
-const PROXY_FALLBACK_STATUS = new Set([403,502,512]);
+  "https://api.allorigins.win/raw?url="].filter(Boolean);
+const PROXY_FALLBACK_STATUS = new Set([401,403,502,512]);
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 let items=[], byId=new Map(), cred=null, expiry=null, view="home", liveCat="Tutti";
